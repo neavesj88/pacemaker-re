@@ -83,7 +83,7 @@ Tools: Torx T6 screwdriver, plastic opening tools, multimeter, double-sided foam
 8. Move the original plug (or a matching pigtail) onto the new cell as in Fit and connector, then check the polarity.
 9. Dry-fit the new cell in the bay without connecting it. It must lie flat and clear every part listed under Fit and connector.
 10. Plug into the board socket, red lead on the side marked +. Feel the Samsung chip beside the main processor for the first few seconds: if it warms, unplug at once.
-11. Secure the cell with double-sided foam tape under it so it cannot slide. Keep the leads clear of the screw posts and ribbon cables.
+11. Secure the cell with double-sided foam tape under it so it cannot slide. Keep the leads clear of the screw posts and ribbon cables. The screw boss right beside the P-BATT socket is the trap: a lead routed over it is crushed and cut by the case screw when the back goes on.
 12. Close the case: reseat the ZIF ribbon fully, lower the back plate straight down and refit the six screws. If the back bulges or presses on the cell, stop and reopen it.
 13. Charge the cell fully for the first time while watching it: connect the adapter and check every few minutes that the cell and case stay cool. Disconnect it if anything warms noticeably, smells or swells.
 14. Switch on and open **Settings > About > Status**. Check that the battery percentage reads normally.
@@ -94,6 +94,7 @@ Tools: Torx T6 screwdriver, plastic opening tools, multimeter, double-sided foam
 - Shuts down at start: check polarity first. A too-low battery voltage also forces shutdown.
 - If "hard drive needs checking" appears, reseat the ZIF ribbon.
 - Does not start with a new cell: run on the mains adapter with no battery fitted.
+- Nothing on battery, and on USB it restarts at the loading screen (sometimes a file on the card is left half-written): a battery lead is cut or pinched, usually the black one under the screw beside P-BATT. Check the leads before reflashing anything.
 
 ## Safety
 
