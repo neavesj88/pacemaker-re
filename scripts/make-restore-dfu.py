@@ -3,11 +3,22 @@
 Same layout as Tonium's ltibCreateDfuFiles + dfuSuffixCreator: each payload is padded with 0xFF
 to its flash partition size minus one byte, then a 16-byte DFU suffix is appended (bcdDevice
 0x0200, idProduct 0xa7a4, idVendor 0x5e1d, bcdDFU 0x0100, "UFD", length 16, CRC-32 without the
-final inversion, as dfu-util computes it). Flash with dfu-util (notes/FINDINGS.md section 5):
+final inversion, as dfu-util computes it). These are Tonium's files, as their 2009 dfu-util sent them.
 
-  dfu-util -d 0x5e1d:0xa7a4 -a kernel -t 4088 -D zImage_<v>.dfu
-  dfu-util -d 0x5e1d:0xa7a4 -a rootfs -t 4088 -D cramfs_<v>.dfu
-  dfu-util -d 0x5e1d:0xa7a4 -a status -t 4088 -R -D start.dfu
+Current dfu-util (0.11 tested) strips a DFU suffix before sending, but the bootloader checks the suffix
+as part of the data (dfu_suffix_matching) and rejects the transfer ("File is not targeted"). So OUT_DIR
+also gets a dfu-util/ folder with every file wrapped in a second, outer suffix: dfu-util strips that one
+and sends the original byte for byte. Flash those, in this order (notes/FINDINGS.md section 5):
+
+  dfu-util -d 0x5e1d:0xa7a4 -a kernel -t 4088 -D dfu-util/zImage_<v>.dfu
+  dfu-util -d 0x5e1d:0xa7a4 -a rootfs -t 4088 -D dfu-util/cramfs_<v>.dfu
+  dfu-util -d 0x5e1d:0xa7a4 -a status -t 4088 -D dfu-util/start.dfu
+
+Kernel and rootfs are only held in RAM; nothing is burnt until the status file arrives, then the device
+burns both, marks the status block A00 and resets (a few minutes). Every transfer ends with "Error
+sending completion packet (LIBUSB_ERROR_PIPE)": the bootloader never acknowledges the final empty packet,
+even on success. The state the next dfu-util run prints is the real result (dfuIDLE = accepted, dfuERROR
+"not targeted" = rejected). Uploads (-U) are not supported. Never write alt 0 (Redboot).
 
   make-restore-dfu.py BOOT_DIR VERSION OUT_DIR [TONIUM_START.dfu]
 
@@ -48,6 +59,12 @@ def main() -> None:
             sys.exit("that is not Tonium's start.dfu")
         (out / "start.dfu").write_bytes(start)
         print(f"copied {out / 'start.dfu'}")
+    # the dfu-util-ready copies: each file wrapped in an outer suffix that dfu-util strips
+    wrapped = out / "dfu-util"
+    wrapped.mkdir(exist_ok=True)
+    for f in sorted(out.glob("*.dfu")):
+        (wrapped / f.name).write_bytes(suffixed(f.read_bytes()))
+        print(f"wrapped {wrapped / f.name}")
 
 
 if __name__ == "__main__":
