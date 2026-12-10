@@ -280,6 +280,63 @@ pub fn fine_for_file(cache_dir: &Path, id: &str, audio: &Path) -> Result<Vec<Col
     Ok(fine)
 }
 
+// ---- one entry per track, shared by every library ------------------------------------------
+
+/// Cache identity of a library track's audio: its `tracks.location` plus the file size. The
+/// location is made from the file name and size (the device's own naming, `pm_formats::naming`),
+/// so the same file has the same identity in the library on this computer and on a Pacemaker,
+/// whatever drive letter it is on: a waveform made for one serves the other.
+pub fn track_id(location: &str, size: u64) -> String {
+    format!("{location}|{size}")
+}
+
+/// The stamp a [`track_id`] entry is stored and checked with: the size alone. A copy to another
+/// library keeps the size but not always the modification time (FAT keeps it to 2 s), and the
+/// size is already part of the identity, so a replaced file is a different entry.
+pub fn size_stamp(size: u64) -> Stamp {
+    Stamp { size, mtime_ns: 0 }
+}
+
+/// Whether a current [`track_id`] entry exists (header read only, see [`is_current`]).
+pub fn is_track_current(dir: &Path, location: &str, size: u64) -> bool {
+    is_current(dir, &track_id(location, size), size_stamp(size))
+}
+
+/// An entry stored under one of the older per-volume identities (`legacy_ids`, checked with the
+/// file's full stamp, as they were stored), moved to the shared identity; `None` when there is
+/// none. Keeps a cache made before the change instead of decoding every track again.
+pub fn migrate_legacy(cache_dir: &Path, location: &str, audio: &Path, legacy_ids: &[String]) -> Option<Vec<Column>> {
+    let full = stamp_of(audio).ok()?;
+    let id = track_id(location, full.size);
+    for old in legacy_ids {
+        if let Some(hit) = load(cache_dir, old, full) {
+            // the old file goes only once the new one is written, and never when both names hash alike
+            if store(cache_dir, &id, size_stamp(full.size), &hit).is_ok() && cache_path(cache_dir, old) != cache_path(cache_dir, &id) {
+                let _ = std::fs::remove_file(cache_path(cache_dir, old));
+            }
+            return Some(hit);
+        }
+    }
+    None
+}
+
+/// Fine columns of a library track under its shared identity ([`track_id`]): from the cache when
+/// current, else from an older per-volume entry ([`migrate_legacy`]), else decoded and stored.
+/// A failure to write the cache does not fail the call.
+pub fn fine_for_track(cache_dir: &Path, location: &str, audio: &Path, legacy_ids: &[String]) -> Result<Vec<Column>, Error> {
+    let size = stamp_of(audio)?.size;
+    if let Some(hit) = load(cache_dir, &track_id(location, size), size_stamp(size)) {
+        return Ok(hit);
+    }
+    if let Some(hit) = migrate_legacy(cache_dir, location, audio, legacy_ids) {
+        return Ok(hit);
+    }
+    let d = decode::decode(audio).map_err(Error::Decode)?;
+    let fine = compute(&d.mono, d.sample_rate);
+    let _ = store(cache_dir, &track_id(location, size), size_stamp(size), &fine);
+    Ok(fine)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +497,41 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         assert!(!is_current(&cache, "vol|/t/a", stamp));
         assert_eq!(load(&cache, "vol|/t/a", stamp), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_track_shares_one_entry_across_libraries_and_old_entries_move_over() {
+        let dir = temp_dir("shared");
+        let cache = dir.join("cache");
+        let pc = dir.join("pc.wav");
+        let dev = dir.join("dev.wav");
+        write_wav(&pc, &sine(100.0, 0.8, 2.0));
+        std::fs::copy(&pc, &dev).unwrap();
+        let loc = "/pmdb_tracks/a/b/c.wav";
+
+        // made for the library on this computer, served for the Pacemaker copy without a decode
+        let first = fine_for_track(&cache, loc, &pc, &[]).unwrap();
+        let size = stamp_of(&pc).unwrap().size;
+        let marker = vec![[9u8, 9, 9]; 5];
+        store(&cache, &track_id(loc, size), size_stamp(size), &marker).unwrap();
+        assert_eq!(fine_for_track(&cache, loc, &dev, &[]).unwrap(), marker, "the copy reads the same entry");
+        assert!(is_track_current(&cache, loc, size));
+        assert!(!is_track_current(&cache, loc, size + 1), "another size is another file");
+        assert_eq!(first.len(), 200);
+
+        // an entry of the old per-volume form is moved to the shared identity, not decoded again
+        let cache2 = dir.join("cache2");
+        let old = format!("P:\\|{loc}");
+        store(&cache2, &old, stamp_of(&dev).unwrap(), &marker).unwrap();
+        assert_eq!(fine_for_track(&cache2, loc, &dev, &[old.clone()]).unwrap(), marker);
+        assert!(!cache_path(&cache2, &old).exists(), "the old entry is removed once moved");
+        assert!(is_track_current(&cache2, loc, size));
+        // a stale old entry (other mtime) is not trusted: decoded instead
+        let cache3 = dir.join("cache3");
+        let stale = Stamp { mtime_ns: stamp_of(&dev).unwrap().mtime_ns + 1, ..stamp_of(&dev).unwrap() };
+        store(&cache3, &old, stale, &marker).unwrap();
+        assert_ne!(fine_for_track(&cache3, loc, &dev, &[old]).unwrap(), marker);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

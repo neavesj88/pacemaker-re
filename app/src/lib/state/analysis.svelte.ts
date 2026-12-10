@@ -132,7 +132,7 @@ class Analysis {
       return false;
     }
     if (!jobs.canWrite) {
-      toast.show("Can't save while a job runs or the library is read-only.", "bad");
+      toast.show(jobs.whyReadOnly(), "bad");
       return false;
     }
     const tracks = this.tracksOf(ids);

@@ -53,6 +53,15 @@ class Jobs {
   busy = $derived(this.job?.running ?? false);
   canWrite = $derived(!!session.library && !session.isDetached && session.library.problems.length === 0 && !this.busy);
 
+  /** Why a quick write (rating, favourite, key) is refused right now, in one sentence that names
+   *  the actual reason. Only meaningful while `canWrite` is false. */
+  whyReadOnly(): string {
+    if (!session.library) return "No library is open.";
+    if (this.busy && this.job) return `Can't save until ${this.job.runningLabel.toLowerCase()} finishes.`;
+    if (session.isDetached) return "Can't save: this Pacemaker was ejected.";
+    return "Can't save: this library is read-only here.";
+  }
+
   /** Opens the confirmation for a job. Returns false (and sets the error banner) if writing is
    *  not possible right now. */
   ask(req: JobRequest): boolean {

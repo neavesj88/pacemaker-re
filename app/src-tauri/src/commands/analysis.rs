@@ -81,20 +81,22 @@ pub(crate) fn audio_path(root: &Path, location: &str) -> AppResult<PathBuf> {
 
 pub(crate) fn peaks_blocking(state: &PeaksState, cache_dir: &Path, root: &str, location: &str, width: usize) -> AppResult<Vec<peaks::Column>> {
     let audio = audio_path(Path::new(root), location)?;
-    // the volume is part of the identity: two devices can hold the same location string
-    let id = format!("{root}|{location}");
+    // one cache entry per track whichever library it is in (peaks::track_id); the older
+    // per-volume entry is moved over the first time it is asked for
+    let size = peaks::stamp_of(&audio)?.size;
+    let id = peaks::track_id(location, size);
+    let legacy = [format!("{root}|{location}")];
     let gate = {
         let mut map = state.inflight.lock().unwrap_or_else(|e| e.into_inner());
         map.entry(id.clone()).or_default().clone()
     };
     let result = {
         let _one_at_a_time = gate.lock().unwrap_or_else(|e| e.into_inner());
-        let stamp = peaks::stamp_of(&audio)?;
-        match peaks::load(cache_dir, &id, stamp) {
+        match peaks::load(cache_dir, &id, peaks::size_stamp(size)).or_else(|| peaks::migrate_legacy(cache_dir, location, &audio, &legacy)) {
             Some(fine) => Ok(fine),
             None => {
                 let _slot = Slot::take(state);
-                peaks::fine_for_file(cache_dir, &id, &audio)
+                peaks::fine_for_track(cache_dir, location, &audio, &legacy)
             }
         }
     };

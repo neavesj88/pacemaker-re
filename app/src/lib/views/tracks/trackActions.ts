@@ -44,7 +44,7 @@ export async function rate(track: Track, stars: number) {
   const root = session.library?.root;
   if (!root || stars === track.rating) return;
   if (!jobs.canWrite) {
-    toast.show("Can't save while a job runs or the library is read-only.", "bad");
+    toast.show(jobs.whyReadOnly(), "bad");
     return;
   }
   const before = track.rating;

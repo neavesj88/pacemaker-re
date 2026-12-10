@@ -232,7 +232,7 @@ class TracksState extends TableState {
     const todo = ids.filter((id) => this.favourites.has(id) !== on);
     if (todo.length === 0) return;
     if (!jobs.canWrite) {
-      toast.show("Can't save while a job runs or the library is read-only.", "bad");
+      toast.show(jobs.whyReadOnly(), "bad");
       return;
     }
     for (const id of todo) {

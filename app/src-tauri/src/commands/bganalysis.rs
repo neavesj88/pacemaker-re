@@ -414,10 +414,6 @@ impl Real {
         !self.pending_keys.is_empty() || self.energy.has_pending() || self.sections.has_pending()
     }
 
-    fn peak_id(&self, location: &str) -> String {
-        format!("{}|{location}", self.root)
-    }
-
     fn save_keys(&mut self) -> Result<(), String> {
         if self.pending_keys.is_empty() {
             return Ok(());
@@ -566,7 +562,7 @@ impl Backend for Real {
                         let current = audio_path(&self.root_path, &t.location)
                             .ok()
                             .and_then(|a| peaks::stamp_of(&a).ok())
-                            .is_some_and(|st| peaks::is_current(&self.cache_dir, &self.peak_id(&t.location), st));
+                            .is_some_and(|st| peaks::is_track_current(&self.cache_dir, &t.location, st.size));
                         !current
                     }
                 };
@@ -1832,8 +1828,8 @@ mod tests {
             keys.push_str(&format!("{}	{}
 ", t.title, t.key));
             let audio = audio_path(&vol, &t.location).unwrap();
-            let id = format!("{}|{}", vol.display(), t.location);
-            let cols = peaks::load(&base.join("cache"), &id, peaks::stamp_of(&audio).unwrap());
+            let size = peaks::stamp_of(&audio).unwrap().size;
+            let cols = peaks::load(&base.join("cache"), &peaks::track_id(&t.location, size), peaks::size_stamp(size));
             let sum: u64 = cols.as_ref().map_or(0, |c| c.iter().flatten().fold(1469598103934665603u64, |h, &b| (h ^ b as u64).wrapping_mul(1099511628211)));
             waves.push_str(&format!("{}	{}	{:016x}
 ", t.title, cols.map_or(0, |c| c.len()), sum));
